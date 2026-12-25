@@ -1,0 +1,77 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><title>三麻搶牌心理戰</title><style>
+*{box-sizing:border-box;touch-action:manipulation}html,body{margin:0;height:100dvh;overflow:hidden;background:#10211c;color:#eee8d5;font:13px/1.35 system-ui,sans-serif}
+main{container-type:size;width:100vw;height:100dvh;display:flex;flex-direction:column;padding:env(safe-area-inset-top,0) 6px env(safe-area-inset-bottom,0);background:radial-gradient(#1d4a3b,#10211c)}
+@media(orientation:portrait){body.land main{width:100dvh;height:100vw;transform-origin:0 0;transform:translateX(100vw) rotate(90deg);padding:0 30px}}
+header{display:flex;justify-content:space-between;align-items:center;color:#e2bd68}
+button{font:inherit}.b{background:#e2bd68;color:#1b1b1b;border:0;border-radius:6px;padding:8px 13px;font-weight:700;margin:2px}.s0{background:#31584b;color:#eee;padding:5px 8px}
+.table{flex:1;min-height:0;display:grid;gap:4px;grid-template:"l r" 1fr "c c" auto "me me" 1.2fr/1fr 1fr}
+.land .table{grid-template:"l c r" 1fr "me me me" 1fr/1fr .9fr 1fr}
+.p{min-height:0;overflow:auto;border:1px solid #ffffff22;border-radius:8px;padding:3px}.on{border-color:#e2bd68;border-width:2px}
+.center{grid-area:c;text-align:center;align-self:center;background:#0c1a16;border:1px solid #e2bd68;border-radius:10px;padding:5px}.pot{font-size:19px;font-weight:800;color:#ffd66b}
+.row{display:flex;flex-wrap:wrap;gap:1px;margin:2px 0}
+.t{width:22px;height:30px;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;background:#fffdf4;color:#14213d;border:0;border-bottom:3px solid #c3ad72;border-radius:4px;font:800 14px/1 serif;padding:0}.t small{font-size:9px}.m small,.red{color:#c3121c}.s{color:#05602b}
+.hand{justify-content:center;gap:2px}.hand .t{width:min(12.5cqw,46px);height:min(8.5cqh,56px);font-size:21px}.land .hand .t{width:min(6cqw,42px);height:min(13cqh,54px)}.t:disabled{filter:brightness(.65)}.new{margin-left:8px}
+.home{margin:auto;text-align:center;overflow:auto;max-height:100%}.home .b{display:block;width:240px;margin:8px auto;padding:11px}
+.card{background:#fffdf4;color:#14213d;border-radius:12px;padding:12px;white-space:pre-line;text-align:left}
+input{font:inherit;padding:9px;border-radius:6px;border:0;width:200px;text-align:center}
+</style></head><body><main id="app"></main><script src="/socket.io/socket.io.js"></script><script>
+const app=document.getElementById('app'),k=Math.floor,io_=io();
+const load=()=>{try{return JSON.parse(localStorage.sanma3)||{}}catch(e){return{}}},store=o=>{try{localStorage.sanma3=JSON.stringify({...load(),...o})}catch(e){}};
+let token=load().token;if(!token){token=Math.random().toString(36).slice(2)+Date.now().toString(36);store({token})}
+let L=null,G=null,riichiMode=false,note='',since=0,keep=false;
+const nick=load().name||['東風','北拔','聽牌','立直'][Math.random()*4|0]+(Math.random()*90+10|0);
+function face(x,attr){const t=k(x),red=x%1?' red':'';let a,b='',c='';
+ if(t<9){a='一二三四五六七八九'[t];b='萬';c='m'}else if(t<18){a=t-8;b='筒'}else if(t<27){a=t-17;b='索';c='s'}else{a='東南西北白發中'[t-27];c=t==32?'s':t==33?'red':''}
+ const g=attr?'button':'span';return `<${g} class="t ${c}${red}" ${attr||''}>${a}${b?`<small>${b}</small>`:''}</${g}>`}
+let ac;function sound(name){if(load().mute)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();
+ ({draw:[520],cut:[220],steal:[440,660,880],block:[300,150],win:[523,659,784,1046]})[name].forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*.09;o.frequency.value=f;g.gain.setValueAtTime(.12,t);g.gain.exponentialRampToValueAtTime(.001,t+.12);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.13)})}catch(e){}}
+
+const enter=(mode,code)=>{const n=document.getElementById('nm')?.value||load().name||nick;store({name:n});since=Date.now();keep=false;note='';io_.emit('enter',{mode,code,name:n,token})};
+const home=()=>{io_.emit('leave');L=G=null;store({room:null});history.replaceState(0,'',location.pathname);render()};
+io_.on('connect',()=>{const r=load().room;if(r)io_.emit('enter',{mode:'join',code:r,name:load().name,token});render()});
+io_.on('disconnect',()=>{note='連線中斷，重新連接中…';render()});
+io_.on('lobby',d=>{L=d;note='';store({room:d.code});if(!d.started)G=null;render()});
+io_.on('state',d=>{G=d;G.until=Date.now()+d.left*1000;render()});
+io_.on('sound',n=>sound(n));
+io_.on('err',(m,out)=>{note=m;if(out){L=G=null;store({room:null})}render()});
+const btn=(a,l,i='',c='b')=>`<button class="${c}" data-a="${a}" data-i="${i}">${l}</button>`;
+const secs=()=>Math.max(0,Math.ceil((G.until-Date.now())/1000));
+const card=()=>{const S=G.S,r=1+S.pts.filter(x=>x>S.pts[G.me]).length;return `三麻搶牌心理戰｜第 ${r} 名\n`+S.names.map((n,i)=>`${n}　${S.pts[i]}`).join('\n')+`\n和牌 ${S.wins[G.me]}｜搶牌 ${S.steals[G.me]}｜護牌 ${S.blocks[G.me]}`};
+function render(){const o=load();document.body.className=o.land?'land':'';
+ const tools=btn('land',o.land?'直屏':'橫屏','','b s0')+btn('mute',o.mute?'🔇':'🔊','','b s0')+(L?btn('home','離開','','b s0'):'');
+ const top=t=>`<header><span>${t}</span><span>${tools}</span></header>`+(note?`<div>${note}</div>`:'');
+ if(!L){const room=new URLSearchParams(location.search).get('room')||'',typed=document.getElementById('nm')?.value;
+  app.innerHTML=top('')+`<div class="home"><h1>三麻搶牌心理戰</h1><input id="nm" maxlength="8" value="${(typed??o.name??nick).replace(/["<&]/g,'')}">${btn('create','建立房間')}<input id="cd" maxlength="6" placeholder="6 碼房號" value="${room.replace(/[^A-Za-z0-9]/g,'')}">${btn('join','加入房間')}${btn('match','隨機配對')}</div>`;return}
+ if(!G){const late=L.random&&!keep&&Date.now()-since>L.wait*1000;
+  app.innerHTML=top('房號 '+L.code)+`<div class="home">${L.seats.map((s,i)=>`<p>座位 ${i+1}：${s?s.name+(s.ai?'（AI）':s.online?'':'（斷線）'):'等待中'} ${L.host&&i!=L.you?(s&&!s.ai?btn('kick','移出',i,'b s0'):btn('ai',s?'取消 AI':'補 AI',i,'b s0')):''}</p>`).join('')}
+  ${L.random?(late?btn('fill','立即補 AI 開局')+btn('keep','繼續等待'):'<p>配對中…</p>'):btn('link','複製分享連結')+(L.host&&L.seats.every(s=>s)?btn('start','開始對局'):'')}</div>`;return}
+ const S=G.S,c=G.can,me=G.me,end=S.phase=='end';
+ if(S.phase=='over'){app.innerHTML=top('')+`<div class="home"><div class="card">${card()}</div>${btn('copy','一鍵複製戰績')}</div>`;return}
+ const off=i=>L.seats[i]&&!L.seats[i].online?'（斷線，AI 代打）':'';
+ const seat=d=>{const i=(me+d)%3,p=S.pl[i],mine=!d,my=mine&&S.turn==me&&S.phase=='act',dj=p.h&&S.turn==i?p.h.indexOf(S.drawn):-1;
+  let h=`<div class="p ${S.turn==i?'on':''}" style="grid-area:${['me','r','l'][d]}"><div>${'東南西'[(i-S.kyoku%3+3)%3]} ${S.names[i]}${off(i)}　<b>${S.pts[i]}</b> ${p.riichi?'立直':''} ${p.h?'':'手牌 '+p.len}</div><div class="row">${p.r.map(x=>face(x)).join('')}</div>`;
+  if(p.m.length||p.n.length)h+=`<div class="row">${p.m.map(x=>face(k(x))+face(k(x))+face(x)).join(' ')}　${p.n.map(x=>face(x)).join('')}</div>`;
+  if(mine){if(c.tsumo)h+=btn('tsumo','自摸');if(c.nuki)h+=btn('nuki','拔北');if(c.riichi)h+=btn('riichi',riichiMode?'取消立直':'立直');
+   if(c.ron||c.pon||c.steal)h+=`<div>${face(S.last.t)} <b class="sec">${secs()}</b> 秒 ${c.ron?btn('claim','榮和','ron'):''}${c.pon?btn('claim','碰','pon'):''}${c.steal?btn('claim','搶牌','steal'):''}${btn('claim','跳過','pass')}</div>`;
+   if(c.block)h+=`<div><b class="sec">${secs()}</b> 秒 ${face(S.last.t)} ${btn('block','護牌',1)}${btn('block','讓他拿',0)}</div>`;
+   if(c.swap)h+=`<div>點一張手牌換 ${face(S.last.t)}（<b class="sec">${secs()}</b> 秒）</div>`;
+   if(end)h+=btn('next','繼續')}
+  if(p.h)h+=`<div class="row ${mine?'hand':''}">${p.h.map((x,j)=>{const a=my?`data-a="cut" data-i="${j}" ${p.riichi&&j!=dj?'disabled':''}`:mine&&c.swap?`data-a="swap" data-i="${j}"`:'';const f=face(x,a);return j==dj?f.replace('class="t','class="t new'):f}).join('')}</div>`;
+  return h+'</div>'};
+ app.innerHTML=top(`東${S.kyoku+1}局 ${S.honba}本場`)+`<div class="table">${seat(2)}${seat(1)}<div class="center"><div class="pot">獎池 ${S.pot} 點</div>寶牌指示 ${face(S.ind)} ${end?'裏 '+face(S.ura):''}　剩 ${S.wall} 張<div>${S.msg||''}</div></div>${seat(0)}</div>`}
+setInterval(()=>{if(G)document.querySelectorAll('.sec').forEach(e=>e.textContent=secs());else if(L&&L.random&&!keep)render()},500);
+const copy=(t,b)=>{const f=()=>{const x=document.createElement('textarea');x.value=t;document.body.appendChild(x);x.select();document.execCommand('copy');x.remove()};(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).catch(f).then(()=>b.textContent='已複製')};
+app.onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,v=b.dataset.i,act=(a,v)=>io_.emit('act',{a,v});
+ if(a=='land'||a=='mute'){store({[a]:!load()[a]});render()}
+ else if(a=='create'||a=='match')enter(a);
+ else if(a=='join')enter(a,document.getElementById('cd').value.trim());
+ else if(a=='home')home();
+ else if(['fill','start','ai','kick'].includes(a))io_.emit('room',{cmd:a,seat:+v});
+ else if(a=='keep'){keep=true;render()}
+ else if(a=='link')copy(location.origin+'/?room='+L.code,b);
+ else if(a=='copy')copy(card(),b);
+ else if(a=='riichi'){riichiMode=!riichiMode;render()}
+ else if(a=='cut'){act('cut',{i:+v,r:riichiMode});riichiMode=false}
+ else act(a,a=='block'?v=='1':a=='swap'?+v:v)};
+render();
+</script></body></html>
